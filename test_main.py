@@ -1,10 +1,11 @@
 """End-to-end tests for the greeting command in ``main.py``.
 
-Each case runs the documented invocation -- ``python main.py`` -- as a child
-process through the interpreter running the suite, from the repository root, with
-an environment built for that case. Assertions compare the whole captured stdout
-including its trailing newline, plus stderr and the exit status, so a missing
-newline, a second line or a stray diagnostic all fail the case.
+Every case exercises ``main.py`` in a child process through the interpreter
+running the suite, from the repository root, with an environment built for that
+case: the documented invocation ``python main.py``, or, for the import check
+alone, ``python -B -c "import main"``. Assertions compare the whole captured
+stdout including its trailing newline, plus stderr and the exit status, so a
+missing newline, a second line or a stray diagnostic all fail the case.
 
 Expected strings are literals. The uppercase rule is owned by ``main.py``, so no
 expectation here is derived by applying a transformation to an expected line.
@@ -31,8 +32,7 @@ def run_child(*args, argv=None, **overrides):
     the whole child command line instead, for the import case, where ``-B`` and
     ``-c`` must precede the code and ``main.py`` must not be passed. Keyword
     arguments are this case's environment overrides, applied after the three
-    configured names are deleted. The child's streams and the bytes carrying its
-    environment are pinned to UTF-8, so no ambient codec or locale decides a case.
+    configured names are deleted.
     """
     env = os.environ.copy()
     for name in CONFIGURED_NAMES:
@@ -108,8 +108,11 @@ class TestGreetingCommand(unittest.TestCase):
                 self.assertEqual(completed.stdout, "[] , !\n")
 
     def test_unrecognised_tokens_are_ignored(self):
-        """Unknown, case-mismatched, short, abbreviated and value-taking tokens
-        are ignored."""
+        """Tokens other than the exact ``--upper`` change nothing.
+
+        Unknown, case-mismatched, short, abbreviated and value-taking tokens are
+        all ignored.
+        """
         for args in (
             ("--foo", "bar"),
             ("--UPPER",),
