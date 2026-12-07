@@ -24,54 +24,49 @@ REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIGURED_NAMES = ("APP_ENV", "GREETING", "NAME")
 
 
-def build_child_env(overrides=None):
-    """Return the environment for one case: three names removed, then overridden."""
+def run_child(*args, argv=None, **overrides):
+    """Build this case's environment, run the command and return the process.
+
+    ``args`` are passed to ``main.py`` after the script name. ``argv`` replaces
+    the whole child command line instead, for the import case, where ``-B`` and
+    ``-c`` must precede the code and ``main.py`` must not be passed. Keyword
+    arguments are this case's environment overrides, applied after the three
+    configured names are deleted.
+    """
     env = os.environ.copy()
     for name in CONFIGURED_NAMES:
         env.pop(name, None)
     if overrides:
         env.update(overrides)
     env["PYTHONDONTWRITEBYTECODE"] = "1"  # the repository has no .gitignore
-    env["PYTHONIOENCODING"] = "utf-8"  # UTF-8 output whatever the host locale is
-    return env
-
-
-def run_main(*args, **overrides):
-    """Run ``python main.py`` with ``args`` and return the completed child process."""
     return subprocess.run(
-        [sys.executable, "main.py", *args],
+        [sys.executable, "main.py", *args] if argv is None else argv,
         cwd=REPO_ROOT,
-        env=build_child_env(overrides),
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
     )
 
 
-class CommandTestCase(unittest.TestCase):
-    """Assertions shared by the cases that drive the command as a child process."""
-
-    def assert_child_output(self, completed, expected_stdout):
-        """Assert a silent, successful child printing exactly ``expected_stdout``."""
-        self.assertEqual(completed.returncode, 0)
-        self.assertEqual(completed.stderr, "")
-        self.assertEqual(completed.stdout, expected_stdout)
-
-
-class TestGreetingCommand(CommandTestCase):
+class TestGreetingCommand(unittest.TestCase):
     """The documented command, run with a default configuration and with ``--upper``."""
 
     def test_default_output_is_unchanged(self):
         """An invocation without the flag prints the greeting line byte for byte."""
-        self.assert_child_output(run_main(), "[development] Hello, World!\n")
+        completed = run_child()
+        self.assertEqual(completed.returncode, 0)
+        self.assertEqual(completed.stderr, "")
+        self.assertEqual(completed.stdout, "[development] Hello, World!\n")
 
     def test_upper_prints_the_uppercase_line(self):
         """The exact token ``--upper`` uppercases the line, however often it occurs."""
         for args in (("--upper",), ("--upper", "--upper")):
             with self.subTest(args=args):
-                self.assert_child_output(
-                    run_main(*args), "[DEVELOPMENT] HELLO, WORLD!\n"
-                )
+                completed = run_child(*args)
+                self.assertEqual(completed.returncode, 0)
+                self.assertEqual(completed.stderr, "")
+                self.assertEqual(completed.stdout, "[DEVELOPMENT] HELLO, WORLD!\n")
 
     def test_configured_values_apply_in_both_modes(self):
         """Configured values reach the line in both the default and uppercase modes."""
@@ -81,22 +76,29 @@ class TestGreetingCommand(CommandTestCase):
             (("--upper",), "[PROD] HI, ADA!\n"),
         ):
             with self.subTest(args=args):
-                self.assert_child_output(run_main(*args, **configured), expected)
+                completed = run_child(*args, **configured)
+                self.assertEqual(completed.returncode, 0)
+                self.assertEqual(completed.stderr, "")
+                self.assertEqual(completed.stdout, expected)
 
     def test_empty_values_are_supplied_not_absent(self):
         """An empty value is used as given, never replaced by its default."""
         empty = {"APP_ENV": "", "GREETING": "", "NAME": ""}
         for args in ((), ("--upper",)):
             with self.subTest(args=args):
-                self.assert_child_output(run_main(*args, **empty), "[] , !\n")
+                completed = run_child(*args, **empty)
+                self.assertEqual(completed.returncode, 0)
+                self.assertEqual(completed.stderr, "")
+                self.assertEqual(completed.stdout, "[] , !\n")
 
     def test_unrecognised_tokens_are_ignored(self):
         """Unknown, case-mismatched and short tokens leave the output untouched."""
         for args in (("--foo", "bar"), ("--UPPER",), ("-u",)):
             with self.subTest(args=args):
-                self.assert_child_output(
-                    run_main(*args), "[development] Hello, World!\n"
-                )
+                completed = run_child(*args)
+                self.assertEqual(completed.returncode, 0)
+                self.assertEqual(completed.stderr, "")
+                self.assertEqual(completed.stdout, "[development] Hello, World!\n")
 
     def test_uppercase_may_lengthen_a_value(self):
         """Uppercasing is Unicode-aware, so a value can gain characters."""
@@ -105,20 +107,18 @@ class TestGreetingCommand(CommandTestCase):
             (("--upper",), "[DEVELOPMENT] HELLO, STRASSE!\n"),
         ):
             with self.subTest(args=args):
-                self.assert_child_output(run_main(*args, NAME="Stra\u00dfe"), expected)
+                completed = run_child(*args, NAME="Stra\u00dfe")
+                self.assertEqual(completed.returncode, 0)
+                self.assertEqual(completed.stderr, "")
+                self.assertEqual(completed.stdout, expected)
 
 
-class TestModuleSurface(CommandTestCase):
+class TestModuleSurface(unittest.TestCase):
     """The behaviour of the module when it is imported rather than run."""
 
     def test_import_has_no_side_effect(self):
         """Importing main writes nothing to either stream and succeeds."""
-        completed = subprocess.run(
-            [sys.executable, "-B", "-c", "import main"],
-            cwd=REPO_ROOT,
-            env=build_child_env(),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
-        self.assert_child_output(completed, "")
+        completed = run_child(argv=[sys.executable, "-B", "-c", "import main"])
+        self.assertEqual(completed.returncode, 0)
+        self.assertEqual(completed.stderr, "")
+        self.assertEqual(completed.stdout, "")
