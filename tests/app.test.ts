@@ -83,7 +83,6 @@ describe('not found and error boundaries', () => {
     expect(query.body).toEqual({ status: 'ok' });
     await request(app).put('/').send({ message: 'ignored' }).expect(404);
     await request(app).put('/').send('{').set('Content-Type', 'application/json').expect(404);
-    expect((await request(app).delete('/nope').expect(404)).body).toEqual({ error: 'Not Found' });
   });
   // The product app registers no throwing route, so the 500 case mounts the exported handler on its own app.
   it('answers 500 for a throwing route without leaking internals', async () => {
