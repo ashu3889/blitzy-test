@@ -1,0 +1,92 @@
+import express from 'express';
+import request from 'supertest';
+import { app, errorHandler } from '../src/app';
+
+const JSON_TYPE = 'application/json; charset=utf-8';
+
+describe('GET /', () => {
+  it('returns the greeting as JSON', async () => {
+    const res = await request(app).get('/').expect(200);
+    expect(res.headers['content-type']).toBe(JSON_TYPE);
+    expect(res.body).toEqual({ message: 'Hello, World!' });
+  });
+  it('returns 404 for POST /', async () => {
+    const res = await request(app).post('/').expect(404);
+    expect(res.body).toEqual({ error: 'Not Found' });
+  });
+});
+
+describe('GET /hello/:name', () => {
+  it('greets a valid name', async () => {
+    const res = await request(app).get('/hello/Ada').expect(200);
+    expect(res.headers['content-type']).toBe(JSON_TYPE);
+    expect(res.body).toEqual({ message: 'Hello, Ada!' });
+  });
+  it('decodes the segment before greeting it', async () => {
+    const res = await request(app).get('/hello/%41da').expect(200);
+    expect(res.body).toEqual({ message: 'Hello, Ada!' });
+  });
+  it('accepts a trailing slash and a 50-letter name', async () => {
+    const trailing = await request(app).get('/hello/Ada/').expect(200);
+    const longest = await request(app).get(`/hello/${'a'.repeat(50)}`).expect(200);
+    expect(trailing.body).toEqual({ message: 'Hello, Ada!' });
+    expect(longest.body).toEqual({ message: `Hello, ${'a'.repeat(50)}!` });
+  });
+  it('rejects 51 letters with 400', async () => {
+    const res = await request(app).get(`/hello/${'a'.repeat(51)}`).expect(400);
+    expect(res.body).toEqual({ error: 'Invalid name' });
+  });
+  it('rejects a non-letter segment with 400', async () => {
+    const spaced = await request(app).get('/hello/Ada%20Lovelace').expect(400);
+    const undecodable = await request(app).get('/hello/%ZZ').expect(400);
+    expect(spaced.body).toEqual({ error: 'Invalid name' });
+    expect(undecodable.body).toEqual({ error: 'Invalid name' });
+  });
+  it('returns 404 for an empty or absent segment', async () => {
+    await request(app).get('/hello/').expect(404);
+    const absent = await request(app).get('/hello').expect(404);
+    expect(absent.body).toEqual({ error: 'Not Found' });
+  });
+  it('returns 404 for a non-GET method', async () => {
+    const res = await request(app).post('/hello/Ada').expect(404);
+    expect(res.body).toEqual({ error: 'Not Found' });
+  });
+});
+
+describe('GET /health', () => {
+  it('returns ok as JSON', async () => {
+    const res = await request(app).get('/health').expect(200);
+    expect(res.headers['content-type']).toBe(JSON_TYPE);
+    expect(res.body).toEqual({ status: 'ok' });
+    const head = await request(app).head('/health').expect(200);
+    expect(head.text ?? '').toBe('');
+  });
+  it('returns 404 for a non-GET method', async () => {
+    const res = await request(app).post('/health').expect(404);
+    expect(res.body).toEqual({ error: 'Not Found' });
+  });
+});
+
+describe('not found and error boundaries', () => {
+  it('returns the JSON 404 body for an unregistered path', async () => {
+    const res = await request(app).get('/nope').expect(404);
+    expect(res.headers['content-type']).toBe(JSON_TYPE);
+    expect(res.body).toEqual({ error: 'Not Found' });
+  });
+  it('ignores a query string and a request body', async () => {
+    const query = await request(app).get('/health?verbose=1').expect(200);
+    expect(query.body).toEqual({ status: 'ok' });
+    await request(app).put('/').send({ message: 'ignored' }).expect(404);
+  });
+  // The product app registers no throwing route, so the 500 case mounts the exported handler on its own app.
+  it('answers 500 for a throwing route without leaking internals', async () => {
+    const marker = 'internal detail from /srv/app/internal.ts';
+    const throwing = express();
+    throwing.get('/boom', () => { throw new Error(marker); });
+    throwing.use(errorHandler);
+    const res = await request(throwing).get('/boom').expect(500);
+    expect(res.headers['content-type']).toBe(JSON_TYPE);
+    expect(res.body).toEqual({ error: 'Internal Server Error' });
+    expect(JSON.stringify(res.body)).not.toContain(marker);
+  });
+});
