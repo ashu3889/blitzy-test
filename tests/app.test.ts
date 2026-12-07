@@ -77,6 +77,7 @@ describe('not found and error boundaries', () => {
     const res = await request(app).get('/nope').expect(404);
     expect(res.headers['content-type']).toBe(JSON_TYPE);
     expect(res.body).toEqual({ error: 'Not Found' });
+    expect((await request(app).delete('/nope').expect(404)).body).toEqual({ error: 'Not Found' });
   });
   it('ignores a query string and a request body', async () => {
     const query = await request(app).get('/health?verbose=1').expect(200);
