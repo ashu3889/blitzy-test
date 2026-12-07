@@ -9,6 +9,11 @@ const STREAMS: Record<Level, NodeJS.WriteStream> = {
   error: process.stderr,
 };
 
+// A closed log pipe surfaces as an 'error' event; unhandled, it would end the process.
+for (const stream of new Set(Object.values(STREAMS))) {
+  stream.on('error', () => undefined);
+}
+
 const NAME_PATTERN = /^[A-Za-z]{1,50}$/;
 
 const GREETING = { message: 'Hello, World!' };
@@ -36,7 +41,7 @@ function clientErrorStatus(err: unknown): number | undefined {
   return candidate !== undefined && candidate >= 400 && candidate < 500 ? candidate : undefined;
 }
 
-/** Answers every failure with a fixed JSON body, keeping the diagnostic on stderr. */
+/** Express's four-argument error handler: answers with a fixed JSON body and keeps the diagnostic on stderr, delegating to next(err) once headers are sent. */
 export function errorHandler(err: unknown, req: Request, res: Response, next: NextFunction): void {
   if (res.headersSent) {
     next(err);
