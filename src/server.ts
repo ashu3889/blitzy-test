@@ -3,7 +3,7 @@ import { app, log } from './app';
 const DEFAULT_PORT = 3000;
 const PORT_PATTERN = /^\d+$/;
 
-/** Returns the port to bind: the parsed `PORT` when it names one, otherwise the default of 3000. */
+/** Returns the port to bind: the parsed `PORT`, else 3000; a rejected value is reported on stderr with one warn line. */
 export function resolvePort(raw: string | undefined): number {
   if (raw === undefined) {
     return DEFAULT_PORT;
@@ -18,7 +18,11 @@ export function resolvePort(raw: string | undefined): number {
 
 const port = resolvePort(process.env.PORT);
 
-// 0.0.0.0 binds every interface so a published Docker port reaches the process; the no-callbacks rule stops at these two Node bind listeners.
+// Docker's published port arrives on the container's network interface, not loopback, so the process
+// listens on 0.0.0.0. The project's async/await-only rule, which forbids callbacks and .then()
+// chains, yields here: Node reports bind success and failure only through callbacks, and a
+// try/catch around listen never observes a failed bind. The listen callback below binds and
+// reports the assigned port; the 'error' listener below reports a failed bind and binds nothing.
 const server = app.listen(port, '0.0.0.0', (): void => {
   const address = server.address();
   const bound = typeof address === 'object' && address !== null ? address.port : port;
