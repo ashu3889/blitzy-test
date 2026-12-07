@@ -21,6 +21,7 @@ describe('GET /hello/:name', () => {
     const res = await request(app).get('/hello/Ada').expect(200);
     expect(res.headers['content-type']).toBe(JSON_TYPE);
     expect(res.body).toEqual({ message: 'Hello, Ada!' });
+    expect((await request(app).get('/hello/ada').expect(200)).body).toEqual({ message: 'Hello, ada!' });
   });
   it('decodes the segment before greeting it', async () => {
     const res = await request(app).get('/hello/%41da').expect(200);
@@ -34,22 +35,25 @@ describe('GET /hello/:name', () => {
   });
   it('rejects 51 letters with 400', async () => {
     const res = await request(app).get(`/hello/${'a'.repeat(51)}`).expect(400);
+    expect(res.headers['content-type']).toBe(JSON_TYPE);
     expect(res.body).toEqual({ error: 'Invalid name' });
   });
   it('rejects a non-letter segment with 400', async () => {
-    const spaced = await request(app).get('/hello/Ada%20Lovelace').expect(400);
-    const undecodable = await request(app).get('/hello/%ZZ').expect(400);
-    expect(spaced.body).toEqual({ error: 'Invalid name' });
-    expect(undecodable.body).toEqual({ error: 'Invalid name' });
+    for (const bad of ['Ada%20Lovelace', '%ZZ', '%E0%A4%A', 'a-b', 'a_b', 'a1', 'a%2Fb']) {
+      const res = await request(app).get(`/hello/${bad}`).expect(400);
+      expect(res.headers['content-type']).toBe(JSON_TYPE);
+      expect(res.body).toEqual({ error: 'Invalid name' });
+    }
   });
   it('returns 404 for an empty or absent segment', async () => {
-    await request(app).get('/hello/').expect(404);
-    const absent = await request(app).get('/hello').expect(404);
-    expect(absent.body).toEqual({ error: 'Not Found' });
+    for (const path of ['/hello/', '/hello']) {
+      expect((await request(app).get(path).expect(404)).body).toEqual({ error: 'Not Found' });
+    }
   });
   it('returns 404 for a non-GET method', async () => {
-    const res = await request(app).post('/hello/Ada').expect(404);
-    expect(res.body).toEqual({ error: 'Not Found' });
+    for (const method of ['post', 'put', 'delete', 'patch', 'options'] as const) {
+      expect((await request(app)[method]('/hello/Ada').expect(404)).body).toEqual({ error: 'Not Found' });
+    }
   });
 });
 
@@ -62,8 +66,9 @@ describe('GET /health', () => {
     expect(head.text ?? '').toBe('');
   });
   it('returns 404 for a non-GET method', async () => {
-    const res = await request(app).post('/health').expect(404);
-    expect(res.body).toEqual({ error: 'Not Found' });
+    for (const method of ['post', 'options'] as const) {
+      expect((await request(app)[method]('/health').expect(404)).body).toEqual({ error: 'Not Found' });
+    }
   });
 });
 
@@ -77,6 +82,8 @@ describe('not found and error boundaries', () => {
     const query = await request(app).get('/health?verbose=1').expect(200);
     expect(query.body).toEqual({ status: 'ok' });
     await request(app).put('/').send({ message: 'ignored' }).expect(404);
+    await request(app).put('/').send('{').set('Content-Type', 'application/json').expect(404);
+    expect((await request(app).delete('/nope').expect(404)).body).toEqual({ error: 'Not Found' });
   });
   // The product app registers no throwing route, so the 500 case mounts the exported handler on its own app.
   it('answers 500 for a throwing route without leaking internals', async () => {
@@ -87,6 +94,6 @@ describe('not found and error boundaries', () => {
     const res = await request(throwing).get('/boom').expect(500);
     expect(res.headers['content-type']).toBe(JSON_TYPE);
     expect(res.body).toEqual({ error: 'Internal Server Error' });
-    expect(JSON.stringify(res.body)).not.toContain(marker);
+    expect(res.text).not.toContain(marker);
   });
 });
