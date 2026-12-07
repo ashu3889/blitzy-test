@@ -31,7 +31,8 @@ def run_child(*args, argv=None, **overrides):
     the whole child command line instead, for the import case, where ``-B`` and
     ``-c`` must precede the code and ``main.py`` must not be passed. Keyword
     arguments are this case's environment overrides, applied after the three
-    configured names are deleted.
+    configured names are deleted. The child's streams and the bytes carrying its
+    environment are pinned to UTF-8, so no ambient codec or locale decides a case.
     """
     env = os.environ.copy()
     for name in CONFIGURED_NAMES:
@@ -39,10 +40,20 @@ def run_child(*args, argv=None, **overrides):
     if overrides:
         env.update(overrides)
     env["PYTHONDONTWRITEBYTECODE"] = "1"  # the repository has no .gitignore
+    # PYTHONIOENCODING and PYTHONUTF8 fix the child's codecs; handing the environment
+    # over as bytes keeps subprocess from re-encoding it with this process's codec.
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    child_env = {
+        name.encode("utf-8", "surrogateescape"): value.encode(
+            "utf-8", "surrogateescape"
+        )
+        for name, value in env.items()
+    }
     return subprocess.run(
         [sys.executable, "main.py", *args] if argv is None else argv,
         cwd=REPO_ROOT,
-        env=env,
+        env=child_env,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -60,8 +71,13 @@ class TestGreetingCommand(unittest.TestCase):
         self.assertEqual(completed.stdout, "[development] Hello, World!\n")
 
     def test_upper_prints_the_uppercase_line(self):
-        """The exact token ``--upper`` uppercases the line, however often it occurs."""
-        for args in (("--upper",), ("--upper", "--upper")):
+        """The exact token ``--upper`` uppercases the line, wherever it occurs."""
+        for args in (
+            ("--upper",),
+            ("--upper", "--upper"),
+            ("--foo", "--upper"),
+            ("--upper", "--foo"),
+        ):
             with self.subTest(args=args):
                 completed = run_child(*args)
                 self.assertEqual(completed.returncode, 0)
@@ -92,8 +108,16 @@ class TestGreetingCommand(unittest.TestCase):
                 self.assertEqual(completed.stdout, "[] , !\n")
 
     def test_unrecognised_tokens_are_ignored(self):
-        """Unknown, case-mismatched and short tokens leave the output untouched."""
-        for args in (("--foo", "bar"), ("--UPPER",), ("-u",)):
+        """Unknown, case-mismatched, short, abbreviated and value-taking tokens
+        are ignored."""
+        for args in (
+            ("--foo", "bar"),
+            ("--UPPER",),
+            ("-u",),
+            ("--upp",),
+            ("--uppercase",),
+            ("--upper=1",),
+        ):
             with self.subTest(args=args):
                 completed = run_child(*args)
                 self.assertEqual(completed.returncode, 0)
