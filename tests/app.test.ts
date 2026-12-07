@@ -21,7 +21,7 @@ describe('GET /hello/:name', () => {
     const res = await request(app).get('/hello/Ada').expect(200);
     expect(res.headers['content-type']).toBe(JSON_TYPE);
     expect(res.body).toEqual({ message: 'Hello, Ada!' });
-    expect((await request(app).get('/hello/ada').expect(200)).body).toEqual({ message: 'Hello, ada!' });
+    for (const n of ['ada', 'a']) expect((await request(app).get(`/hello/${n}`).expect(200)).body).toEqual({ message: `Hello, ${n}!` });
   });
   it('decodes the segment before greeting it', async () => {
     const res = await request(app).get('/hello/%41da').expect(200);
